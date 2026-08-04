@@ -1,8 +1,9 @@
 ﻿#include <iostream>
-
+#include "SensorDeviceManager.h"
 int main()
 {
-    std::cout << "Sensor Device Manager" << std::endl;
+    SensorDeviceManager s;
+    s.run();
 
     return 0;
 }
