@@ -21,8 +21,8 @@ enum class DeviceStatus
 // 设备
 struct Device
 {
-    int id;
-    std::string name;       // 设备编号，必须大于 0，并且不能重复
+    int id{};                 // 设备编号，必须大于 0，并且不能重复
+    std::string name;
     DeviceType type;
     std::string location;   // 设备安装位置
     DeviceStatus status;
