@@ -5,6 +5,10 @@
 #include <sstream>
 #include <algorithm>
 #include <cmath>
+#include <chrono>
+#include <ctime>
+#include <iomanip>
+
 void SensorDeviceManager::run()
 {
 	while (true)
@@ -145,7 +149,7 @@ void SensorDeviceManager::addDevice()
 	{
 		std::cout << "请输入要添加设备的设备号：" << std::endl;
 		int inputId{};
-		
+
 		readMenuChoice(1, 99999, inputId);
 		auto it = m_devices.find(inputId);
 		if (it != m_devices.end())
@@ -192,7 +196,7 @@ void SensorDeviceManager::addDevice()
 				}
 				break;
 			}
-			
+
 			std::cout
 				<< "请输入设备的状态：\n"
 				<< "1. 正常工作\n"
@@ -396,7 +400,7 @@ void SensorDeviceManager::modifyDevice()
 		break;
 	}
 
-	
+
 	switch (modifyDevice.type)
 	{
 	case DeviceType::TemperatureSensor:
@@ -436,6 +440,19 @@ void SensorDeviceManager::deleteDevice()
 	if (it == m_devices.end())
 	{
 		std::cout << "该设备不存在" << std::endl;
+		return;
+	}
+	if (std::find_if(
+		m_records.begin(),
+		m_records.end(),
+		[inputId](const SensorRecord& sensorRecord)
+		{
+			return sensorRecord.deviceId == inputId;
+		}
+	) != m_records.end()
+		)
+	{
+		std::cout << "该设备存在测量记录，无法删除" << std::endl;
 		return;
 	}
 	m_devices.erase(it);
@@ -549,6 +566,26 @@ void SensorDeviceManager::runRecordMenu()
 	}
 }
 
+std::string SensorDeviceManager::getCurrentTimestamp() const
+{
+	const auto now = std::chrono::system_clock::now();
+	const std::time_t currentTime = std::chrono::system_clock::to_time_t(now);
+
+	std::tm localTime{};
+
+	if (localtime_s(&localTime, &currentTime) != 0)
+	{
+		return "";
+	}
+
+	std::ostringstream output;
+	output << std::put_time(
+		&localTime,
+		"%Y-%m-%d %H:%M:%S"
+	);
+	return output.str();
+}
+
 void SensorDeviceManager::addSensorRecord()
 {
 	if (m_devices.empty())
@@ -598,19 +635,108 @@ void SensorDeviceManager::addSensorRecord()
 		std::cout << "测量值不能小于 0" << std::endl;
 		return;
 	}
+	sensorRecord.timestamp = getCurrentTimestamp();
+	m_records.push_back(sensorRecord);
+	std::cout << "测量记录插入成功" << std::endl;
 }
 
 void SensorDeviceManager::showAllRecords() const
 {
+	if (m_records.empty())
+	{
+		std::cout << "当前不存在测量记录" << std::endl;
+		return;
+	}
 
+	for (SensorRecord sensorRecord : m_records)
+	{
+		std::cout
+			<< "设备ID："
+			<< sensorRecord.deviceId
+			<< "\t测量数据："
+			<< sensorRecord.value << m_devices.at(sensorRecord.deviceId).unit
+			<< "\t时间："
+			<< sensorRecord.timestamp << std::endl;
+	}
 }
 
 void SensorDeviceManager::findRecordsByDevice() const
 {
+	if (m_records.empty())
+	{
+		std::cout << "当前不存在测量记录" << std::endl;
+		return;
+	}
+	std::cout << "请输入设备编号：" << std::endl;
+	int inputId{};
+	if (!readMenuChoice(1, 99999, inputId))
+	{
+		return;
+	}
 
+	auto deviceIt = m_devices.find(inputId);
+
+	if (deviceIt == m_devices.end())
+	{
+		std::cout << "该设备不存在" << std::endl;
+		return;
+	}
+
+	const Device& device = deviceIt->second;
+	bool found{};
+
+	for (const SensorRecord record : m_records)
+	{
+		if (record.deviceId != inputId)
+		{
+			continue;
+		}
+		found = true;
+		std::cout
+			<< "设备ID：" << record.deviceId
+			<< "\t测量数据：" << record.value << device.unit
+			<< "\t时间：" << record.timestamp
+			<< std::endl;
+	}
+	if (!found)
+	{
+		std::cout << "没有找到记录" << std::endl;
+	}
 }
 
 void SensorDeviceManager::showLatestRecord() const
 {
+	if (m_records.empty())
+	{
+		std::cout << "当前不存在测量记录" << std::endl;
+		return;
+	}
+	std::cout << "请输入设备编号：" << std::endl;
+	int inputId{};
+	if (!readMenuChoice(1, 99999, inputId))
+	{
+		return;
+	}
 
+	auto deviceIt = m_devices.find(inputId);
+
+	if (deviceIt == m_devices.end())
+	{
+		std::cout << "该设备不存在" << std::endl;
+		return;
+	}
+
+	for (auto it = m_records.rbegin(); it != m_records.rend(); --it)
+	{
+		if (it->deviceId == inputId)
+		{
+			std::cout
+				<< "设备ID：" << it->deviceId
+				<< "\t测量数据：" << it->value << deviceIt->second.unit
+				<< "\t时间：" << it->timestamp
+				<< std::endl;
+			return;
+		}
+	}
+	std::cout << "没有找到记录" << std::endl;
 }

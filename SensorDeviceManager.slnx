@@ -3,5 +3,5 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="SensorDeviceManager.vcxproj" />
+  <Project Path="SensorDeviceManager.vcxproj" Id="37463575-cc15-42a7-a595-4f6a40c3b0b0" />
 </Solution>
