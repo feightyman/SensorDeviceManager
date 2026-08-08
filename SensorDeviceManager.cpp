@@ -8,6 +8,18 @@
 #include <chrono>
 #include <ctime>
 #include <iomanip>
+#include <fstream>
+#include <filesystem>
+#include <system_error>
+
+#define DEVICE_FILE_PATH "data/devices.csv"
+#define RECORD_FILE_RATH "data/records.csv"
+
+SensorDeviceManager::SensorDeviceManager()
+{
+	loadDevices();
+	loadRecords();
+}
 
 void SensorDeviceManager::run()
 {
@@ -144,6 +156,7 @@ bool SensorDeviceManager::readMenuChoice(int minChoice, int maxChoice, int& choi
 
 void SensorDeviceManager::addDevice()
 {
+	auto candidateDevices = m_devices;
 	Device device{};
 	while (true)
 	{
@@ -151,8 +164,8 @@ void SensorDeviceManager::addDevice()
 		int inputId{};
 
 		readMenuChoice(1, 99999, inputId);
-		auto it = m_devices.find(inputId);
-		if (it != m_devices.end())
+		auto it = candidateDevices.find(inputId);
+		if (it != candidateDevices.end())
 		{
 			std::cout << "该设备号已存在，请重试" << std::endl;
 			continue;
@@ -227,7 +240,14 @@ void SensorDeviceManager::addDevice()
 				std::cin >> device.unit;
 				break;
 			}
-			m_devices.insert(std::make_pair(device.id, device));
+			candidateDevices.insert(std::make_pair(device.id, device));
+
+			if (!saveDevices(candidateDevices))
+			{
+				std::cout << "添加失败" << std::endl;
+				return;
+			}
+			m_devices.swap(candidateDevices);
 			std::cout << "添加成功" << std::endl;
 			return;
 		}
@@ -345,7 +365,8 @@ void SensorDeviceManager::findDevice() const
 
 void SensorDeviceManager::modifyDevice()
 {
-	if (m_devices.empty())
+	auto candidateDevices = m_devices;
+	if (candidateDevices.empty())
 	{
 		std::cout << "当前不存在设备" << std::endl;
 		return;
@@ -356,8 +377,8 @@ void SensorDeviceManager::modifyDevice()
 	{
 		return;
 	}
-	auto it = m_devices.find(inputId);
-	if (it == m_devices.end())
+	auto it = candidateDevices.find(inputId);
+	if (it == candidateDevices.end())
 	{
 		std::cout << "该设备不存在" << std::endl;
 		return;
@@ -421,11 +442,20 @@ void SensorDeviceManager::modifyDevice()
 		break;
 	}
 	it->second = modifyDevice;
+
+	if (!saveDevices(candidateDevices))
+	{
+		std::cout << "修改失败" << std::endl;
+		return;
+	}
+	m_devices.swap(candidateDevices);
 	std::cout << "修改成功" << std::endl;
 }
+
 void SensorDeviceManager::deleteDevice()
 {
-	if (m_devices.empty())
+	auto candidateDevices = m_devices;
+	if (candidateDevices.empty())
 	{
 		std::cout << "当前不存在设备" << std::endl;
 		return;
@@ -436,8 +466,8 @@ void SensorDeviceManager::deleteDevice()
 	{
 		return;
 	}
-	auto it = m_devices.find(inputId);
-	if (it == m_devices.end())
+	auto it = candidateDevices.find(inputId);
+	if (it == candidateDevices.end())
 	{
 		std::cout << "该设备不存在" << std::endl;
 		return;
@@ -455,12 +485,19 @@ void SensorDeviceManager::deleteDevice()
 		std::cout << "该设备存在测量记录，无法删除" << std::endl;
 		return;
 	}
-	m_devices.erase(it);
+	candidateDevices.erase(it);
+	if (!saveDevices(candidateDevices))
+	{
+		std::cout << "删除失败" << std::endl;
+		return;
+	}
+	m_devices.swap(candidateDevices);
 	std::cout << "删除成功" << std::endl;
 }
 void SensorDeviceManager::changeDeviceStatus()
 {
-	if (m_devices.empty())
+	auto candidateDevices = m_devices;
+	if (candidateDevices.empty())
 	{
 		std::cout << "当前不存在设备" << std::endl;
 		return;
@@ -471,8 +508,8 @@ void SensorDeviceManager::changeDeviceStatus()
 	{
 		return;
 	}
-	auto it = m_devices.find(inputId);
-	if (it == m_devices.end())
+	auto it = candidateDevices.find(inputId);
+	if (it == candidateDevices.end())
 	{
 		std::cout << "该设备不存在" << std::endl;
 		return;
@@ -489,6 +526,13 @@ void SensorDeviceManager::changeDeviceStatus()
 		return;
 	}
 	Device.status = static_cast<DeviceStatus>(statusChoice);
+
+	if (!saveDevices(candidateDevices))
+	{
+		std::cout << "修改失败" << std::endl;
+		return;
+	}
+	m_devices.swap(candidateDevices);
 	std::cout << "修改成功" << std::endl;
 }
 
@@ -523,11 +567,11 @@ void SensorDeviceManager::showRecordMenu() const
 {
 	std::cout << "========== 传感器数据管理 ==========\n"
 		<< std::endl;
-	std::cout << "	1. 添加测量记录\n"
-		<< "	2. 显示全部测量记录\n"
-		<< "	3. 按设备编号查询记录\n"
-		<< "	4. 显示设备最新记录\n"
-		<< "	0. 返回主菜单" << std::endl;
+	std::cout << "\t1. 添加测量记录\n"
+		<< "\t2. 显示全部测量记录\n"
+		<< "\t3. 按设备编号查询记录\n"
+		<< "\t4. 显示设备最新记录\n"
+		<< "\t0. 返回主菜单" << std::endl;
 }
 
 void SensorDeviceManager::runRecordMenu()
@@ -588,6 +632,7 @@ std::string SensorDeviceManager::getCurrentTimestamp() const
 
 void SensorDeviceManager::addSensorRecord()
 {
+	auto candidateRecords = m_records;
 	if (m_devices.empty())
 	{
 		std::cout << "当前不存在设备" << std::endl;
@@ -636,7 +681,13 @@ void SensorDeviceManager::addSensorRecord()
 		return;
 	}
 	sensorRecord.timestamp = getCurrentTimestamp();
-	m_records.push_back(sensorRecord);
+	candidateRecords.push_back(sensorRecord);
+	if (!appendRecord(sensorRecord))
+	{
+		std::cout << "测量记录插入失败" << std::endl;
+		return;
+	}
+	m_records.swap(candidateRecords);
 	std::cout << "测量记录插入成功" << std::endl;
 }
 
@@ -675,7 +726,6 @@ void SensorDeviceManager::findRecordsByDevice() const
 	}
 
 	auto deviceIt = m_devices.find(inputId);
-
 	if (deviceIt == m_devices.end())
 	{
 		std::cout << "该设备不存在" << std::endl;
@@ -739,4 +789,286 @@ void SensorDeviceManager::showLatestRecord() const
 		}
 	}
 	std::cout << "没有找到记录" << std::endl;
+}
+
+/*------------------------------文件管理-----------------------------*/
+
+
+bool SensorDeviceManager::parseInt(const std::string& text, int& value) const
+{
+	std::stringstream textStream(text);
+	int parseValue{};
+	char extraCharactor{};
+	if (
+		textStream >> parseValue &&
+		!(textStream >> extraCharactor)
+		)
+	{
+		value = parseValue;
+		return true;
+	}
+	return false;
+}
+bool SensorDeviceManager::parseDouble(const std::string& text, double& value) const
+{
+	std::stringstream textStream(text);
+	double parseValue{};
+	char extraCharactor{};
+
+	if (
+		textStream >> parseValue &&
+		!(textStream >> extraCharactor) &&
+		std::isfinite(parseValue)
+		)
+	{
+		value = parseValue;
+		return true;
+	}
+	return false;
+}
+
+bool SensorDeviceManager::parseDeviceLine(const std::string& line, Device& device) const
+{
+	std::string id{};
+	std::string name{};
+	std::string type{};
+	std::string location{};
+	std::string status{};
+	std::string unit{};
+	std::stringstream linestream(line);
+	if (!std::getline(linestream, id, ',') ||
+		!std::getline(linestream, name, ',') ||
+		!std::getline(linestream, type, ',') ||
+		!std::getline(linestream, location, ',') ||
+		!std::getline(linestream, status, ',') ||
+		!std::getline(linestream, unit))
+	{
+		std::cout << "跳过读取失败的数据：" << line << std::endl;
+		return false;
+	}
+	int idValue{};
+	int typeValue{};
+	int statusValue{};
+	if (!parseInt(id, idValue) ||
+		!parseInt(type, typeValue) ||
+		!parseInt(status, statusValue))
+	{
+		std::cout << "跳过格式错误的数据：" << line << std::endl;
+		return false;
+	}
+	if (idValue <= 0 ||
+		typeValue < 1 ||
+		typeValue > 5 ||
+		statusValue < 1 ||
+		statusValue > 3 ||
+		name.empty() ||
+		location.empty() ||
+		unit.empty())
+	{
+		std::cout << "跳过字段不合法的数据：" << line << std::endl;
+		return false;
+	}
+	Device parseDevice{};
+	parseDevice.id = idValue;
+	parseDevice.name = name;
+	parseDevice.type = static_cast<DeviceType>(typeValue);
+	parseDevice.location = location;
+	parseDevice.status = static_cast<DeviceStatus>(statusValue);
+	parseDevice.unit = unit;
+
+	device = parseDevice;
+	return true;
+}
+bool SensorDeviceManager::parseRecordLine(const std::string& line, SensorRecord& record) const
+{
+	std::string id{};
+	std::string value{};
+	std::string time{};
+	std::stringstream linestream(line);
+	if (!std::getline(linestream, id, ',') ||
+		!std::getline(linestream, value, ',') ||
+		!std::getline(linestream, time, ','))
+	{
+		std::cout << "跳过读取失败的数据：" << line << std::endl;
+		return false;
+	}
+
+	int parseId{};
+	double parseValue{};
+
+
+	if (!parseInt(id, parseId) ||
+		!parseDouble(value, parseValue))
+	{
+		std::cout << "跳过格式错误的数据：" << line << std::endl;
+		return false;
+	}
+	if (parseId <= 0 ||
+		time.empty())
+	{
+		std::cout << "跳过字段不合法的数据：" << line << std::endl;
+		return false;
+	}
+
+	SensorRecord parseRecord{};
+	parseRecord.deviceId = parseId;
+	parseRecord.value = parseValue;
+
+	parseRecord.timestamp = time;
+
+	record = parseRecord;
+
+	return true;
+}
+
+bool SensorDeviceManager::ensureFileExists(
+	const std::string& filePath) const
+{
+	namespace fs = std::filesystem;
+
+	const fs::path path(filePath);
+	const fs::path parentPath = path.parent_path();
+
+	std::error_code error;
+
+	if (!parentPath.empty())
+	{
+		fs::create_directories(parentPath, error);
+
+		if (error)
+		{
+			std::cout
+				<< "创建文件夹失败："
+				<< parentPath
+				<< "，原因："
+				<< error.message()
+				<< std::endl;
+
+			return false;
+		}
+	}
+
+	// app 不会清空已有文件；文件不存在时会创建
+	std::ofstream outputFile(
+		path,
+		std::ios::out | std::ios::app
+	);
+
+	if (!outputFile.is_open())
+	{
+		std::cout
+			<< "创建文件失败："
+			<< path
+			<< std::endl;
+
+		return false;
+	}
+
+	return true;
+}
+
+bool SensorDeviceManager::loadDevices()
+{
+	if (!ensureFileExists(DEVICE_FILE_PATH))
+	{
+		return false;
+	}
+	std::ifstream ifs;
+	ifs.open(DEVICE_FILE_PATH, std::ios::in);
+	if (!ifs.is_open())
+	{
+		std::cout << "文件打开失败" << std::endl;
+		return false;
+	}
+	std::string line;
+
+	while (std::getline(ifs, line))
+	{
+		Device device{};
+		if (line.empty())
+		{
+			continue;
+		}
+		if (!parseDeviceLine(line, device))
+		{
+			continue;
+		}
+		auto result = m_devices.emplace(std::make_pair(device.id, device));
+		if (!result.second)
+		{
+			std::cout << "跳过重复的编号：" << device.id << std::endl;
+			continue;
+		}
+	}
+	ifs.close();
+	return true;
+}
+
+bool SensorDeviceManager::saveDevices(std::map<int, Device> devices) const
+{
+
+	std::ofstream ofs;
+	ofs.open(DEVICE_FILE_PATH, std::ios::trunc | std::ios::out);
+	if (!ofs.is_open())
+	{
+		std::cout << "文件打开失败" << std::endl;
+		return false;
+	}
+	for (const auto& [id, device] : devices)
+	{
+		ofs << id << ','
+			<< device.name << ','
+			<< static_cast<int>(device.type) << ','
+			<< device.location << ','
+			<< static_cast<int>(device.status) << ','
+			<< device.unit << std::endl;
+	}
+	return true;
+}
+
+bool SensorDeviceManager::loadRecords()
+{
+	if (!ensureFileExists(RECORD_FILE_RATH))
+	{
+		return false;
+	}
+	std::ifstream ifs;
+	ifs.open(RECORD_FILE_RATH, std::ios::in);
+	if (!ifs.is_open())
+	{
+		std::cout << "文件打开失败" << std::endl;
+		return false;
+	}
+	std::string line;
+	while (std::getline(ifs, line))
+	{
+		SensorRecord record;
+		if (line.empty())
+		{
+			continue;
+		}
+		if (!parseRecordLine(line, record))
+		{
+			continue;
+		}
+		m_records.push_back(record);
+	}
+	ifs.close();
+	return true;
+}
+
+bool SensorDeviceManager::appendRecord(const SensorRecord& record) const
+{
+	std::ofstream ofs;
+	ofs.open(RECORD_FILE_RATH, std::ios::out | std::ios::app);
+	if (!ofs.is_open())
+	{
+		std::cout << "文件打开失败" << std::endl;
+		return false;
+	}
+
+	ofs << record.deviceId << ','
+		<< record.value << ','
+		<< record.timestamp << std::endl;
+	return true;
 }

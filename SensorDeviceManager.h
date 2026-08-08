@@ -12,9 +12,12 @@ private:
 	std::vector<SensorRecord> m_records;
 
 public:
+	SensorDeviceManager();
 	void run();
 
 private:
+	
+
 	// 显示菜单
 	void showMainMenu() const;
 	void showDeviceMenu() const;
@@ -43,5 +46,17 @@ private:
 	void showAllRecords() const;
 	void findRecordsByDevice() const;
 	void showLatestRecord() const;
+
+	// 解析文件数据
+	bool parseInt(const std::string& text, int& value) const;
+	bool parseDouble(const std::string& text, double& value) const;
+	bool parseDeviceLine(const std::string& line, Device& device) const;
+	bool parseRecordLine(const std::string& line, SensorRecord& record) const;
+	// 文件管理
+	bool ensureFileExists(const std::string& filePath) const;
+	bool loadDevices();
+	bool saveDevices(std::map<int, Device> devices) const;
+	bool loadRecords();
+	bool appendRecord(const SensorRecord& record) const;
 };
 
