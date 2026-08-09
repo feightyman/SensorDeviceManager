@@ -19,8 +19,17 @@
 
 SensorDeviceManager::SensorDeviceManager()
 {
-	loadDevices();
-	loadRecords();
+	if (!loadDevices())
+	{
+		m_initialized = false;
+		return;
+	}
+	if (!loadRecords())
+	{
+		m_initialized = false;
+		return;
+	}
+	m_initialized = true;
 }
 
 bool SensorDeviceManager::isValidHumidity(const double value) const
@@ -41,6 +50,11 @@ bool SensorDeviceManager::isValidId(const int value) const
 
 void SensorDeviceManager::run()
 {
+	if (!m_initialized)
+	{
+		std::cout << "程序初始化失败，已退出" << std::endl;
+		return;
+	}
 	while (true)
 	{
 		// 显示主菜单
@@ -189,7 +203,10 @@ void SensorDeviceManager::addDevice()
 		std::cout << "请输入要添加设备的设备号：" << std::endl;
 		int inputId{};
 
-		readMenuChoice(1, 99999, inputId);
+		if (!readMenuChoice(1, 99999, inputId))
+		{
+			return;
+		}
 		auto it = candidateDevices.find(inputId);
 		if (it != candidateDevices.end())
 		{
@@ -285,46 +302,9 @@ void SensorDeviceManager::showAllDevices() const
 		std::cout << "当前不存在设备" << std::endl;
 		return;
 	}
-	std::string type;
-	std::string status;
 	for (const auto& [key, value] : m_devices)
 	{
-		switch (value.type)
-		{
-		case DeviceType::TemperatureSensor:
-			type = "温度传感器";
-			break;
-		case DeviceType::HumiditySensor:
-			type = "湿度传感器";
-			break;
-		case DeviceType::LightSensor:
-			type = "光照传感器";
-			break;
-		case DeviceType::AirQualitySensor:
-			type = "空气质量传感器";
-			break;
-		default:
-			type = "其它";
-			break;
-		}
-		switch (value.status)
-		{
-		case DeviceStatus::Active:
-			status = "正常工作";
-			break;
-		case DeviceStatus::Offline:
-			status = "离线";
-			break;
-		case DeviceStatus::Maintenance:
-			status = "维护中";
-			break;
-		}
-		std::cout
-			<< "设备ID：" << value.id
-			<< "\t设备名称：" << value.name
-			<< "\t设备类型：" << type
-			<< "\t设备安装位置：" << value.location
-			<< "\t设备状态：" << status << std::endl;
+		printDevice(value);
 	}
 }
 
@@ -348,44 +328,7 @@ void SensorDeviceManager::findDevice() const
 		return;
 	}
 	const Device& device = it->second;
-	std::string type;
-	std::string status;
-	switch (device.type)
-	{
-	case DeviceType::TemperatureSensor:
-		type = "温度传感器";
-		break;
-	case DeviceType::HumiditySensor:
-		type = "湿度传感器";
-		break;
-	case DeviceType::LightSensor:
-		type = "光照传感器";
-		break;
-	case DeviceType::AirQualitySensor:
-		type = "空气质量传感器";
-		break;
-	default:
-		type = "其它";
-		break;
-	}
-	switch (device.status)
-	{
-	case DeviceStatus::Active:
-		status = "正常工作";
-		break;
-	case DeviceStatus::Offline:
-		status = "离线";
-		break;
-	case DeviceStatus::Maintenance:
-		status = "维护中";
-		break;
-	}
-	std::cout << "查询成功：\n"
-		<< "设备ID：" << inputId
-		<< "\t设备名称：" << device.name
-		<< "\t设备类型：" << type
-		<< "\t设备安装位置：" << device.location
-		<< "\t设备状态：" << status << std::endl;
+	printDevice(device);
 }
 
 void SensorDeviceManager::modifyDevice()
@@ -487,6 +430,7 @@ void SensorDeviceManager::deleteDevice()
 	m_devices.swap(candidateDevices);
 	std::cout << "删除成功" << std::endl;
 }
+
 void SensorDeviceManager::changeDeviceStatus()
 {
 	auto candidateDevices = m_devices;
@@ -674,6 +618,11 @@ void SensorDeviceManager::addSensorRecord()
 		return;
 	}
 	sensorRecord.timestamp = getCurrentTimestamp();
+	if (sensorRecord.timestamp.empty())
+	{
+		std::cout << "获取当前时间戳失败，该条记录插入失败" << std::endl;
+		return;
+	}
 	candidateRecords.push_back(sensorRecord);
 	if (!appendRecord(sensorRecord))
 	{
@@ -996,6 +945,7 @@ bool SensorDeviceManager::ensureFileExists(
 
 bool SensorDeviceManager::loadDevices()
 {
+	auto& tempDevices = m_devices;
 	if (!ensureFileExists(DEVICE_FILE_PATH))
 	{
 		return false;
@@ -1023,14 +973,19 @@ bool SensorDeviceManager::loadDevices()
 			std::cout << "\t第" << n << "行" << std::endl;
 			continue;
 		}
-		auto result = m_devices.emplace(std::make_pair(device.id, device));
+		auto result = tempDevices.emplace(std::make_pair(device.id, device));
 		if (!result.second)
 		{
 			std::cout << "跳过重复的编号：" << device.id << std::endl;
 			continue;
 		}
 	}
+	if (ifs.bad() || (ifs.fail() && !ifs.eof()))
+	{
+		return false;
+	}
 	ifs.close();
+	m_devices.swap(tempDevices);
 	return true;
 }
 
@@ -1053,11 +1008,13 @@ bool SensorDeviceManager::saveDevices(const std::map<int, Device>& devices) cons
 			<< static_cast<int>(device.status) << ','
 			<< device.unit << std::endl;
 	}
+
 	return true;
 }
 
 bool SensorDeviceManager::loadRecords()
 {
+	auto& tempRecords = m_records;
 	if (!ensureFileExists(RECORD_FILE_PATH))
 	{
 		return false;
@@ -1085,9 +1042,14 @@ bool SensorDeviceManager::loadRecords()
 			std::cout << "\t第" << n << "行" << std::endl;
 			continue;
 		}
-		m_records.push_back(record);
+		tempRecords.push_back(record);
+	}
+	if (ifs.bad() || (ifs.fail() && !ifs.eof()))
+	{
+		return false;
 	}
 	ifs.close();
+	m_records.swap(tempRecords);
 	return true;
 }
 
@@ -1105,4 +1067,48 @@ bool SensorDeviceManager::appendRecord(const SensorRecord& record) const
 		<< record.value << ','
 		<< record.timestamp << std::endl;
 	return true;
+}
+
+// 类型/状态解析
+std::string SensorDeviceManager::getDeviceTypeText(DeviceType type) const
+{
+	switch (type)
+	{
+	case DeviceType::TemperatureSensor:
+		return "温度传感器";
+	case DeviceType::HumiditySensor:
+		return "湿度传感器";
+	case DeviceType::LightSensor:
+		return "光照传感器";
+	case DeviceType::AirQualitySensor:
+		return "空气质量传感器";
+	default:
+		return "其它";
+	}
+}
+std::string SensorDeviceManager::getDeviceStatusText(DeviceStatus status) const
+{
+	switch (status)
+	{
+	case DeviceStatus::Active:
+		return "正常工作";
+	case DeviceStatus::Offline:
+		return "离线";
+	case DeviceStatus::Maintenance:
+		return "维护中";
+	}
+}
+
+void SensorDeviceManager::printDevice(const Device& device) const
+{
+	std::string type{};
+	std::string status{};
+	type = getDeviceTypeText(device.type);
+	status = getDeviceStatusText(device.status);
+	std::cout
+		<< "设备ID：" << device.id
+		<< "\t设备名称：" << device.name
+		<< "\t设备类型：" << type
+		<< "\t设备安装位置：" << device.location
+		<< "\t设备状态：" << status << std::endl;
 }

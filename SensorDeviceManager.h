@@ -8,6 +8,8 @@
 class SensorDeviceManager
 {
 private:
+	// 初始化成功标志
+	bool m_initialized = false;
 	std::map<int, Device> m_devices;
 	std::vector<SensorRecord> m_records;
 
@@ -27,7 +29,10 @@ private:
 	bool readMenuChoice(int minChoice, int maxChoice, int& choice) const;
 	bool readDouble(double& value) const;
 	std::string inputString(const std::string& prompt) const;
-	
+	// 类型/状态解析
+	std::string getDeviceTypeText(DeviceType type) const;
+	std::string getDeviceStatusText(DeviceStatus status) const;
+	void printDevice(const Device& device) const;
 	// 管理设备
 	void runDeviceMenu();
 	void addDevice();
