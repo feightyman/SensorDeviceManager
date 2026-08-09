@@ -13,9 +13,176 @@
 #include <system_error>
 #include <cstdlib>
 #include <utility>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
 
 #define DEVICE_FILE_PATH "data/devices.csv"
 #define RECORD_FILE_PATH "data/records.csv"
+
+namespace
+{
+	void removeTemporaryFile(const std::filesystem::path& temporaryPath)
+	{
+		namespace fs = std::filesystem;
+
+		std::error_code error;
+		const fs::file_status status = fs::symlink_status(temporaryPath, error);
+		if (error == std::errc::no_such_file_or_directory)
+		{
+			return;
+		}
+		if (error)
+		{
+			std::cout
+				<< "检查临时文件失败："
+				<< temporaryPath
+				<< "，原因："
+				<< error.message()
+				<< std::endl;
+			return;
+		}
+		if (!fs::exists(status))
+		{
+			return;
+		}
+		if (!fs::is_regular_file(status))
+		{
+			std::cout
+				<< "临时路径不是普通文件，未自动清理："
+				<< temporaryPath
+				<< std::endl;
+			return;
+		}
+
+		fs::remove(temporaryPath, error);
+		if (error)
+		{
+			std::cout
+				<< "清理临时文件失败："
+				<< temporaryPath
+				<< "，原因："
+				<< error.message()
+				<< std::endl;
+		}
+	}
+
+	bool commitTemporaryFile(
+		const std::filesystem::path& temporaryPath,
+		const std::filesystem::path& targetPath)
+	{
+		namespace fs = std::filesystem;
+
+		std::error_code error;
+		if (!fs::exists(targetPath, error) || error)
+		{
+			std::cout
+				<< "正式文件不存在或无法访问："
+				<< targetPath
+				<< std::endl;
+			removeTemporaryFile(temporaryPath);
+			return false;
+		}
+
+		fs::path backupPath = targetPath;
+		backupPath += ".bak";
+
+		fs::copy_file(
+			targetPath,
+			backupPath,
+			fs::copy_options::overwrite_existing,
+			error
+		);
+		if (error)
+		{
+			std::cout
+				<< "创建备份文件失败："
+				<< backupPath
+				<< "，原因："
+				<< error.message()
+				<< std::endl;
+			removeTemporaryFile(temporaryPath);
+			removeTemporaryFile(backupPath);
+			return false;
+		}
+
+		if (!MoveFileExW(
+			temporaryPath.c_str(),
+			targetPath.c_str(),
+			MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+		))
+		{
+			const std::error_code moveError(
+				static_cast<int>(GetLastError()),
+				std::system_category()
+			);
+
+			bool originalIsAvailable = false;
+			std::error_code existsError;
+			const bool targetExists = fs::exists(targetPath, existsError);
+			if (!existsError && targetExists)
+			{
+				originalIsAvailable = true;
+			}
+			else if (!existsError)
+			{
+				std::error_code restoreError;
+				fs::copy_file(
+					backupPath,
+					targetPath,
+					fs::copy_options::overwrite_existing,
+					restoreError
+				);
+				if (restoreError)
+				{
+					std::cout
+						<< "恢复原文件失败，备份保留在："
+						<< backupPath
+						<< "，原因："
+						<< restoreError.message()
+						<< std::endl;
+				}
+				else
+				{
+					originalIsAvailable = true;
+				}
+			}
+
+			if (originalIsAvailable)
+			{
+				removeTemporaryFile(temporaryPath);
+				removeTemporaryFile(backupPath);
+			}
+
+			std::cout
+				<< "替换正式文件失败："
+				<< targetPath
+				<< "，原因："
+				<< moveError.message()
+				<< (originalIsAvailable
+					? "。原文件保持不变。"
+					: "。临时文件和备份文件已保留。")
+				<< std::endl;
+			return false;
+		}
+
+		error.clear();
+		fs::remove(backupPath, error);
+		if (error)
+		{
+			std::cout
+				<< "数据保存成功，但删除备份文件失败："
+				<< backupPath
+				<< "，原因："
+				<< error.message()
+				<< std::endl;
+		}
+
+		return true;
+	}
+
+}
 
 SensorDeviceManager::SensorDeviceManager()
 {
@@ -186,12 +353,14 @@ bool SensorDeviceManager::readMenuChoice(int minChoice, int maxChoice, int& choi
 	}
 }
 
-std::string SensorDeviceManager::inputString(const std::string& prompt) const
+bool SensorDeviceManager::inputString(const std::string& prompt, std::string& value) const
 {
 	std::cout << prompt;
-	std::string line;
-	std::getline(std::cin, line);
-	return line;
+	if (!std::getline(std::cin, value))
+	{
+		return false;
+	}
+	return true;
 }
 
 void SensorDeviceManager::addDevice()
@@ -219,7 +388,10 @@ void SensorDeviceManager::addDevice()
 			
 			while (true)
 			{
-				device.name = inputString("请输入该设备名称：\n");
+				if (!inputString("请输入该设备名称：\n", device.name))
+				{
+					return;
+				}
 				if (device.name.find(',') != std::string::npos)
 				{
 					std::cout << "输入中不能含有','，请重新输入" << std::endl;
@@ -244,7 +416,11 @@ void SensorDeviceManager::addDevice()
 			
 			while (true)
 			{
-				device.location = inputString("请输入该设备的安装位置：\n");
+				if (!inputString("请输入该设备的安装位置：\n", device.location))
+				{
+					return;
+				}
+
 				if (device.location.find(',') != std::string::npos)
 				{
 					std::cout << "输入中不能含有','，请重新输入" << std::endl;
@@ -279,7 +455,10 @@ void SensorDeviceManager::addDevice()
 				device.unit = "AQI";
 				break;
 			default:
-				device.unit = inputString("请输入测量单位：\n");
+				if (!inputString("请输入测量单位：\n", device.unit))
+				{
+					return;
+				}
 				break;
 			}
 			candidateDevices.insert(std::make_pair(device.id, device));
@@ -355,7 +534,10 @@ void SensorDeviceManager::modifyDevice()
 	
 	while (true)
 	{
-		modifyDevice.name = inputString("请修改该设备名称：\n");
+		if (!inputString("请修改该设备名称：\n", modifyDevice.name))
+		{
+			return;
+		}
 		if (modifyDevice.name.find(',') != std::string::npos)
 		{
 			std::cout << "输入中不能含有','，请重新输入" << std::endl;
@@ -367,7 +549,10 @@ void SensorDeviceManager::modifyDevice()
 
 	while (true)
 	{
-		modifyDevice.location = inputString("请输入该设备的安装位置：\n");
+		if (!inputString("请输入该设备的安装位置：\n", modifyDevice.location))
+		{
+			return;
+		}
 		if (modifyDevice.location.find(',') != std::string::npos)
 		{
 			std::cout << "输入中不能含有','，请重新输入" << std::endl;
@@ -862,7 +1047,7 @@ bool SensorDeviceManager::parseRecordLine(const std::string& line, SensorRecord&
 		return false;
 	}
 	if (!isValidId(parseId) ||
-		time.empty())
+		!isValidTimestamp(time))
 	{
 		std::cout << "跳过字段不合法的数据：" << line;
 		return false;
@@ -945,7 +1130,7 @@ bool SensorDeviceManager::ensureFileExists(
 
 bool SensorDeviceManager::loadDevices()
 {
-	auto& tempDevices = m_devices;
+	auto tempDevices = m_devices;
 	if (!ensureFileExists(DEVICE_FILE_PATH))
 	{
 		return false;
@@ -991,12 +1176,23 @@ bool SensorDeviceManager::loadDevices()
 
 bool SensorDeviceManager::saveDevices(const std::map<int, Device>& devices) const
 {
+	namespace fs = std::filesystem;
 
-	std::ofstream ofs;
-	ofs.open(DEVICE_FILE_PATH, std::ios::trunc | std::ios::out);
+	const fs::path targetPath(DEVICE_FILE_PATH);
+	fs::path temporaryPath = targetPath;
+	temporaryPath += ".tmp";
+
+	std::ofstream ofs(
+		temporaryPath,
+		std::ios::trunc | std::ios::out
+	);
 	if (!ofs.is_open())
 	{
-		std::cout << "文件打开失败" << std::endl;
+		std::cout
+			<< "临时文件打开失败："
+			<< temporaryPath
+			<< std::endl;
+		removeTemporaryFile(temporaryPath);
 		return false;
 	}
 	for (const auto& [id, device] : devices)
@@ -1006,7 +1202,29 @@ bool SensorDeviceManager::saveDevices(const std::map<int, Device>& devices) cons
 			<< static_cast<int>(device.type) << ','
 			<< device.location << ','
 			<< static_cast<int>(device.status) << ','
-			<< device.unit << std::endl;
+			<< device.unit << '\n';
+	}
+
+	ofs.flush();
+	if (!ofs)
+	{
+		std::cout << "写入设备临时文件失败" << std::endl;
+		ofs.close();
+		removeTemporaryFile(temporaryPath);
+		return false;
+	}
+
+	ofs.close();
+	if (ofs.fail())
+	{
+		std::cout << "关闭设备临时文件失败" << std::endl;
+		removeTemporaryFile(temporaryPath);
+		return false;
+	}
+
+	if (!commitTemporaryFile(temporaryPath, targetPath))
+	{
+		return false;
 	}
 
 	return true;
@@ -1014,7 +1232,7 @@ bool SensorDeviceManager::saveDevices(const std::map<int, Device>& devices) cons
 
 bool SensorDeviceManager::loadRecords()
 {
-	auto& tempRecords = m_records;
+	auto tempRecords = m_records;
 	if (!ensureFileExists(RECORD_FILE_PATH))
 	{
 		return false;
@@ -1055,17 +1273,118 @@ bool SensorDeviceManager::loadRecords()
 
 bool SensorDeviceManager::appendRecord(const SensorRecord& record) const
 {
-	std::ofstream ofs;
-	ofs.open(RECORD_FILE_PATH, std::ios::out | std::ios::app);
-	if (!ofs.is_open())
+	namespace fs = std::filesystem;
+
+	const fs::path targetPath(RECORD_FILE_PATH);
+	fs::path temporaryPath = targetPath;
+	temporaryPath += ".tmp";
+
+	std::error_code copyError;
+	fs::copy_file(
+		targetPath,
+		temporaryPath,
+		fs::copy_options::overwrite_existing,
+		copyError
+	);
+	if (copyError)
 	{
-		std::cout << "文件打开失败" << std::endl;
+		std::cout
+			<< "复制记录文件到临时文件失败："
+			<< copyError.message()
+			<< std::endl;
+		removeTemporaryFile(temporaryPath);
 		return false;
 	}
 
+	bool needsLineBreak = false;
+	std::ifstream temporaryInput(
+		temporaryPath,
+		std::ios::in | std::ios::binary | std::ios::ate
+	);
+	if (!temporaryInput.is_open())
+	{
+		std::cout
+			<< "检查记录临时文件失败："
+			<< temporaryPath
+			<< std::endl;
+		removeTemporaryFile(temporaryPath);
+		return false;
+	}
+
+	const std::streampos fileSize = temporaryInput.tellg();
+	if (fileSize < 0)
+	{
+		std::cout << "读取记录临时文件大小失败" << std::endl;
+		temporaryInput.close();
+		removeTemporaryFile(temporaryPath);
+		return false;
+	}
+
+	if (fileSize > 0)
+	{
+		temporaryInput.seekg(-1, std::ios::end);
+		char lastCharacter{};
+		if (!temporaryInput.get(lastCharacter))
+		{
+			std::cout << "读取记录临时文件末尾失败" << std::endl;
+			temporaryInput.close();
+			removeTemporaryFile(temporaryPath);
+			return false;
+		}
+		needsLineBreak = lastCharacter != '\n';
+	}
+	temporaryInput.close();
+	if (temporaryInput.fail())
+	{
+		std::cout << "关闭记录临时文件失败" << std::endl;
+		removeTemporaryFile(temporaryPath);
+		return false;
+	}
+
+	std::ofstream ofs(
+		temporaryPath,
+		std::ios::out | std::ios::app
+	);
+	if (!ofs.is_open())
+	{
+		std::cout
+			<< "记录临时文件打开失败："
+			<< temporaryPath
+			<< std::endl;
+		removeTemporaryFile(temporaryPath);
+		return false;
+	}
+
+	if (needsLineBreak)
+	{
+		ofs << '\n';
+	}
 	ofs << record.deviceId << ','
 		<< record.value << ','
-		<< record.timestamp << std::endl;
+		<< record.timestamp << '\n';
+
+	ofs.flush();
+	if (!ofs)
+	{
+		std::cout << "写入记录临时文件失败" << std::endl;
+		ofs.close();
+		removeTemporaryFile(temporaryPath);
+		return false;
+	}
+
+	ofs.close();
+	if (ofs.fail())
+	{
+		std::cout << "关闭记录临时文件失败" << std::endl;
+		removeTemporaryFile(temporaryPath);
+		return false;
+	}
+
+	if (!commitTemporaryFile(temporaryPath, targetPath))
+	{
+		return false;
+	}
+
 	return true;
 }
 
@@ -1096,6 +1415,8 @@ std::string SensorDeviceManager::getDeviceStatusText(DeviceStatus status) const
 		return "离线";
 	case DeviceStatus::Maintenance:
 		return "维护中";
+	default:
+		return "未知状态";
 	}
 }
 
@@ -1111,4 +1432,66 @@ void SensorDeviceManager::printDevice(const Device& device) const
 		<< "\t设备类型：" << type
 		<< "\t设备安装位置：" << device.location
 		<< "\t设备状态：" << status << std::endl;
+}
+
+bool SensorDeviceManager::isValidTimestamp(const std::string& timestamp) const
+{
+	if (timestamp.size() != 19 ||
+		timestamp[4] != '-' || timestamp[7] != '-' ||
+		timestamp[10] != ' ' ||
+		timestamp[13] != ':' || timestamp[16] != ':')
+	{
+		return false;
+	}
+
+	for (std::size_t i = 0; i < timestamp.size(); ++i)
+	{
+		if (i == 4 || i == 7 || i == 10 ||
+			i == 13 || i == 16)
+		{
+			continue;
+		}
+
+		if (timestamp[i] < '0' || timestamp[i] > '9')
+		{
+			return false;
+		}
+	}
+
+	int year{}, month{}, day{};
+	int hour{}, minute{}, second{};
+
+	if (!parseInt(timestamp.substr(0, 4), year) ||
+		!parseInt(timestamp.substr(5, 2), month) ||
+		!parseInt(timestamp.substr(8, 2), day) ||
+		!parseInt(timestamp.substr(11, 2), hour) ||
+		!parseInt(timestamp.substr(14, 2), minute) ||
+		!parseInt(timestamp.substr(17, 2), second))
+	{
+		return false;
+	}
+
+	if (year < 1 || month < 1 || month > 12 ||
+		hour > 23 || minute > 59 || second > 59)
+	{
+		return false;
+	}
+
+	static constexpr int daysInMonth[] =
+	{
+		31, 28, 31, 30, 31, 30,
+		31, 31, 30, 31, 30, 31
+	};
+
+	int maxDay = daysInMonth[month - 1];
+	const bool leapYear =
+		year % 400 == 0 ||
+		(year % 4 == 0 && year % 100 != 0);
+
+	if (month == 2 && leapYear)
+	{
+		++maxDay;
+	}
+
+	return day >= 1 && day <= maxDay;
 }

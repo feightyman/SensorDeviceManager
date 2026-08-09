@@ -49,4 +49,6 @@ Desktop.ini
 
 # 程序运行时数据和手工验收临时目录
 /data/*.csv
+/data/*.csv.tmp
+/data/*.csv.bak
 /.acceptance-tests/work/

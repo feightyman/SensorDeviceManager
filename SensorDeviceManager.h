@@ -28,7 +28,7 @@ private:
 	// 处理输入选项
 	bool readMenuChoice(int minChoice, int maxChoice, int& choice) const;
 	bool readDouble(double& value) const;
-	std::string inputString(const std::string& prompt) const;
+	bool inputString(const std::string& prompt, std::string& value) const;
 	// 类型/状态解析
 	std::string getDeviceTypeText(DeviceType type) const;
 	std::string getDeviceStatusText(DeviceStatus status) const;
@@ -60,6 +60,7 @@ private:
 	bool isValidHumidity(const double value) const;
 	bool isValidThanZero(const double value) const;
 	bool isValidId(const int value) const;
+	bool isValidTimestamp(const std::string& timestamp) const;
 	// 文件管理
 	bool ensureFileExists(const std::string& filePath) const;
 	bool loadDevices();
