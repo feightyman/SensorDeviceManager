@@ -26,7 +26,7 @@ private:
 	// 处理输入选项
 	bool readMenuChoice(int minChoice, int maxChoice, int& choice) const;
 	bool readDouble(double& value) const;
-
+	std::string inputString(const std::string& prompt) const;
 	
 	// 管理设备
 	void runDeviceMenu();

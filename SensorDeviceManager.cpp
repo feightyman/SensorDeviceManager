@@ -154,6 +154,14 @@ bool SensorDeviceManager::readMenuChoice(int minChoice, int maxChoice, int& choi
 	}
 }
 
+std::string SensorDeviceManager::inputString(const std::string& prompt) const
+{
+	std::cout << prompt;
+	std::string line;
+	std::getline(std::cin, line);
+	return line;
+}
+
 void SensorDeviceManager::addDevice()
 {
 	auto candidateDevices = m_devices;
@@ -173,10 +181,10 @@ void SensorDeviceManager::addDevice()
 		else
 		{
 			device.id = inputId;
-			std::cout << "请输入该设备名称：" << std::endl;
+			
 			while (true)
 			{
-				std::cin >> device.name;
+				device.name = inputString("请输入该设备名称：\n");
 				if (device.name.find(',') != std::string::npos)
 				{
 					std::cout << "输入中不能含有','，请重新输入" << std::endl;
@@ -198,10 +206,10 @@ void SensorDeviceManager::addDevice()
 				return;
 			}
 			device.type = static_cast<DeviceType>(typeChoice);
-			std::cout << "请输入该设备的安装位置：" << std::endl;
+			
 			while (true)
 			{
-				std::cin >> device.location;
+				device.location = inputString("请输入该设备的安装位置：\n");
 				if (device.location.find(',') != std::string::npos)
 				{
 					std::cout << "输入中不能含有','，请重新输入" << std::endl;
@@ -236,8 +244,7 @@ void SensorDeviceManager::addDevice()
 				device.unit = "AQI";
 				break;
 			default:
-				std::cout << "请输入测量单位：" << std::endl;
-				std::cin >> device.unit;
+				device.unit = inputString("请输入测量单位：\n");
 				break;
 			}
 			candidateDevices.insert(std::make_pair(device.id, device));
@@ -384,10 +391,10 @@ void SensorDeviceManager::modifyDevice()
 		return;
 	}
 	Device modifyDevice = it->second;
-	std::cout << "请修改该设备名称：" << std::endl;
+	
 	while (true)
 	{
-		std::cin >> modifyDevice.name;
+		modifyDevice.name = inputString("请修改该设备名称：\n");
 		if (modifyDevice.name.find(',') != std::string::npos)
 		{
 			std::cout << "输入中不能含有','，请重新输入" << std::endl;
@@ -409,10 +416,9 @@ void SensorDeviceManager::modifyDevice()
 		return;
 	}
 	modifyDevice.type = static_cast<DeviceType>(typeChoice);
-	std::cout << "请输入该设备的安装位置：" << std::endl;
 	while (true)
 	{
-		std::cin >> modifyDevice.location;
+		modifyDevice.location = inputString("请输入该设备的安装位置：\n");
 		if (modifyDevice.location.find(',') != std::string::npos)
 		{
 			std::cout << "输入中不能含有','，请重新输入" << std::endl;
@@ -437,8 +443,7 @@ void SensorDeviceManager::modifyDevice()
 		modifyDevice.unit = "AQI";
 		break;
 	default:
-		std::cout << "请输入测量单位：" << std::endl;
-		std::cin >> modifyDevice.unit;
+		modifyDevice.unit = inputString("请输入测量单位：\n");
 		break;
 	}
 	it->second = modifyDevice;
