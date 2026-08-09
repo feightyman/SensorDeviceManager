@@ -52,10 +52,12 @@ private:
 	bool parseDouble(const std::string& text, double& value) const;
 	bool parseDeviceLine(const std::string& line, Device& device) const;
 	bool parseRecordLine(const std::string& line, SensorRecord& record) const;
+	bool isValidHumidity(const double value) const;
+	bool isValidThanZero(const int value) const;
 	// 文件管理
 	bool ensureFileExists(const std::string& filePath) const;
 	bool loadDevices();
-	bool saveDevices(std::map<int, Device> devices) const;
+	bool saveDevices(std::map<int, Device>& devices) const;
 	bool loadRecords();
 	bool appendRecord(const SensorRecord& record) const;
 };
