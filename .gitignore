@@ -47,3 +47,6 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
+# 程序运行时数据和手工验收临时目录
+/data/*.csv
+/.acceptance-tests/work/

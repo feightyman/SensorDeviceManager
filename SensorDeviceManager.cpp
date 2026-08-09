@@ -11,9 +11,11 @@
 #include <fstream>
 #include <filesystem>
 #include <system_error>
+#include <cstdlib>
+#include <utility>
 
 #define DEVICE_FILE_PATH "data/devices.csv"
-#define RECORD_FILE_RATH "data/records.csv"
+#define RECORD_FILE_PATH "data/records.csv"
 
 SensorDeviceManager::SensorDeviceManager()
 {
@@ -27,9 +29,14 @@ bool SensorDeviceManager::isValidHumidity(const double value) const
 }
 
 
-bool SensorDeviceManager::isValidThanZero(const int value) const
+bool SensorDeviceManager::isValidThanZero(const double value) const
 {
 	return value >= 0;
+}
+
+bool SensorDeviceManager::isValidId(const int value) const
+{
+	return value > 0 && value <= 99999;
 }
 
 void SensorDeviceManager::run()
@@ -414,19 +421,7 @@ void SensorDeviceManager::modifyDevice()
 		break;
 	}
 
-	std::cout
-		<< "请选择设备类型：\n"
-		<< "1. 温度传感器\n"
-		<< "2. 湿度传感器\n"
-		<< "3. 光照传感器\n"
-		<< "4. 空气质量传感器\n"
-		<< "5. 其他\n";
-	int typeChoice{};
-	if (!readMenuChoice(1, 5, typeChoice))
-	{
-		return;
-	}
-	modifyDevice.type = static_cast<DeviceType>(typeChoice);
+
 	while (true)
 	{
 		modifyDevice.location = inputString("请输入该设备的安装位置：\n");
@@ -439,24 +434,6 @@ void SensorDeviceManager::modifyDevice()
 	}
 
 
-	switch (modifyDevice.type)
-	{
-	case DeviceType::TemperatureSensor:
-		modifyDevice.unit = "C";
-		break;
-	case DeviceType::HumiditySensor:
-		modifyDevice.unit = "%RH";
-		break;
-	case DeviceType::LightSensor:
-		modifyDevice.unit = "lux";
-		break;
-	case DeviceType::AirQualitySensor:
-		modifyDevice.unit = "AQI";
-		break;
-	default:
-		modifyDevice.unit = inputString("请输入测量单位：\n");
-		break;
-	}
 	it->second = modifyDevice;
 
 	if (!saveDevices(candidateDevices))
@@ -530,7 +507,7 @@ void SensorDeviceManager::changeDeviceStatus()
 		std::cout << "该设备不存在" << std::endl;
 		return;
 	}
-	Device& Device = it->second;
+	Device& device = it->second;
 	std::cout
 		<< "请输入设备的状态：\n"
 		<< "1. 正常工作\n"
@@ -541,7 +518,7 @@ void SensorDeviceManager::changeDeviceStatus()
 	{
 		return;
 	}
-	Device.status = static_cast<DeviceStatus>(statusChoice);
+	device.status = static_cast<DeviceStatus>(statusChoice);
 
 	if (!saveDevices(candidateDevices))
 	{
@@ -683,7 +660,7 @@ void SensorDeviceManager::addSensorRecord()
 		return;
 	}
 	if (device.type == DeviceType::HumiditySensor &&
-		isValidHumidity(sensorRecord.value))
+		!isValidHumidity(sensorRecord.value))
 	{
 		std::cout << "湿度必须在 0 到 100 之间" << std::endl;
 		return;
@@ -691,7 +668,7 @@ void SensorDeviceManager::addSensorRecord()
 
 	if ((device.type == DeviceType::LightSensor ||
 		device.type == DeviceType::AirQualitySensor) &&
-		isValidThanZero(sensorRecord.value))
+		!isValidThanZero(sensorRecord.value))
 	{
 		std::cout << "测量值不能小于 0" << std::endl;
 		return;
@@ -715,13 +692,20 @@ void SensorDeviceManager::showAllRecords() const
 		return;
 	}
 
-	for (SensorRecord sensorRecord : m_records)
+	for (const SensorRecord& sensorRecord : m_records)
 	{
+		auto deviceIt = m_devices.find(sensorRecord.deviceId);
+		if (deviceIt == m_devices.end())
+		{
+			std::cout << "跳过无法关联设备的测量记录，设备ID："
+				<< sensorRecord.deviceId << std::endl;
+			continue;
+		}
 		std::cout
 			<< "设备ID："
 			<< sensorRecord.deviceId
 			<< "\t测量数据："
-			<< sensorRecord.value << m_devices.at(sensorRecord.deviceId).unit
+			<< sensorRecord.value << deviceIt->second.unit
 			<< "\t时间："
 			<< sensorRecord.timestamp << std::endl;
 	}
@@ -792,7 +776,7 @@ void SensorDeviceManager::showLatestRecord() const
 		return;
 	}
 
-	for (auto it = m_records.rbegin(); it != m_records.rend(); --it)
+	for (auto it = m_records.rbegin(); it != m_records.rend(); ++it)
 	{
 		if (it->deviceId == inputId)
 		{
@@ -814,10 +798,10 @@ bool SensorDeviceManager::parseInt(const std::string& text, int& value) const
 {
 	std::stringstream textStream(text);
 	int parseValue{};
-	char extraCharactor{};
+	char extraCharacter{};
 	if (
 		textStream >> parseValue &&
-		!(textStream >> extraCharactor)
+		!(textStream >> extraCharacter)
 		)
 	{
 		value = parseValue;
@@ -829,11 +813,11 @@ bool SensorDeviceManager::parseDouble(const std::string& text, double& value) co
 {
 	std::stringstream textStream(text);
 	double parseValue{};
-	char extraCharactor{};
+	char extraCharacter{};
 
 	if (
 		textStream >> parseValue &&
-		!(textStream >> extraCharactor) &&
+		!(textStream >> extraCharacter) &&
 		std::isfinite(parseValue)
 		)
 	{
@@ -845,6 +829,11 @@ bool SensorDeviceManager::parseDouble(const std::string& text, double& value) co
 
 bool SensorDeviceManager::parseDeviceLine(const std::string& line, Device& device) const
 {
+	if (std::count(line.begin(), line.end(), ',') != 5)
+	{
+		std::cout << "跳过字段数量错误的数据：" << line;
+		return false;
+	}
 	std::string id{};
 	std::string name{};
 	std::string type{};
@@ -862,12 +851,6 @@ bool SensorDeviceManager::parseDeviceLine(const std::string& line, Device& devic
 		std::cout << "跳过读取失败的数据：" << line;
 		return false;
 	}
-	std::string extra;
-	if (std::getline(linestream, extra))
-	{
-		std::cout << "跳过字段过多的数据：" << line;
-		return false;
-	}
 	int idValue{};
 	int typeValue{};
 	int statusValue{};
@@ -878,7 +861,7 @@ bool SensorDeviceManager::parseDeviceLine(const std::string& line, Device& devic
 		std::cout << "跳过格式错误的数据：" << line;
 		return false;
 	}
-	if (idValue <= 0 ||
+	if (!isValidId(idValue) ||
 		typeValue < 1 ||
 		typeValue > 5 ||
 		statusValue < 1 ||
@@ -903,21 +886,20 @@ bool SensorDeviceManager::parseDeviceLine(const std::string& line, Device& devic
 }
 bool SensorDeviceManager::parseRecordLine(const std::string& line, SensorRecord& record) const
 {
+	if (std::count(line.begin(), line.end(), ',') != 2)
+	{
+		std::cout << "跳过字段数量错误的数据：" << line;
+		return false;
+	}
 	std::string id{};
 	std::string value{};
 	std::string time{};
 	std::stringstream linestream(line);
 	if (!std::getline(linestream, id, ',') ||
 		!std::getline(linestream, value, ',') ||
-		!std::getline(linestream, time, ','))
+		!std::getline(linestream, time))
 	{
 		std::cout << "跳过读取失败的数据：" << line;
-		return false;
-	}
-	std::string extra;
-	if (std::getline(linestream, extra))
-	{
-		std::cout << "跳过字段过多的数据：" << line;
 		return false;
 	}
 	int parseId{};
@@ -930,21 +912,27 @@ bool SensorDeviceManager::parseRecordLine(const std::string& line, SensorRecord&
 		std::cout << "跳过格式错误的数据：" << line;
 		return false;
 	}
-	if (parseId <= 0 ||
+	if (!isValidId(parseId) ||
 		time.empty())
 	{
 		std::cout << "跳过字段不合法的数据：" << line;
 		return false;
 	}
-	if (m_devices.at(parseId).type == DeviceType::HumiditySensor &&
-		isValidHumidity(parseValue))
+	auto it = m_devices.find(parseId);
+	if (it == m_devices.end())
+	{
+		std::cout << "跳过设备编号不存在的数据：" << line;
+		return false;
+	}
+	if (it->second.type == DeviceType::HumiditySensor &&
+		!isValidHumidity(parseValue))
 	{
 		std::cout << "跳过湿度字段不合法的数据：" << line;
 		return false;
 	}
-	if ((m_devices.at(parseId).type == DeviceType::LightSensor ||
-		m_devices.at(parseId).type == DeviceType::AirQualitySensor) &&
-		isValidThanZero(parseValue))
+	if ((it->second.type == DeviceType::LightSensor ||
+		it->second.type == DeviceType::AirQualitySensor) &&
+		!isValidThanZero(parseValue))
 	{
 		std::cout << "跳过空气质量/光照强度字段不合法的数据：" << line;
 		return false;
@@ -1023,15 +1011,16 @@ bool SensorDeviceManager::loadDevices()
 	int n{};
 	while (std::getline(ifs, line))
 	{
+		n++;
 		Device device{};
 		if (line.empty())
 		{
-			std::cout << "第" << n + 1 << "行内容为空" << std::endl;
+			std::cout << "第" << n << "行内容为空" << std::endl;
 			continue;
 		}
 		if (!parseDeviceLine(line, device))
 		{
-			std::cout << "\t第" << n + 1 << "行" << std::endl;
+			std::cout << "\t第" << n << "行" << std::endl;
 			continue;
 		}
 		auto result = m_devices.emplace(std::make_pair(device.id, device));
@@ -1045,7 +1034,7 @@ bool SensorDeviceManager::loadDevices()
 	return true;
 }
 
-bool SensorDeviceManager::saveDevices(std::map<int, Device>& devices) const
+bool SensorDeviceManager::saveDevices(const std::map<int, Device>& devices) const
 {
 
 	std::ofstream ofs;
@@ -1069,12 +1058,12 @@ bool SensorDeviceManager::saveDevices(std::map<int, Device>& devices) const
 
 bool SensorDeviceManager::loadRecords()
 {
-	if (!ensureFileExists(RECORD_FILE_RATH))
+	if (!ensureFileExists(RECORD_FILE_PATH))
 	{
 		return false;
 	}
 	std::ifstream ifs;
-	ifs.open(RECORD_FILE_RATH, std::ios::in);
+	ifs.open(RECORD_FILE_PATH, std::ios::in);
 	if (!ifs.is_open())
 	{
 		std::cout << "文件打开失败" << std::endl;
@@ -1084,15 +1073,16 @@ bool SensorDeviceManager::loadRecords()
 	int n{};
 	while (std::getline(ifs, line))
 	{
+		n++;
 		SensorRecord record;
 		if (line.empty())
 		{
-			std::cout << "第" << n + 1 << "行内容为空" << std::endl;
+			std::cout << "第" << n << "行内容为空" << std::endl;
 			continue;
 		}
 		if (!parseRecordLine(line, record))
 		{
-			std::cout << "\t第" << n + 1 << "行" << std::endl;
+			std::cout << "\t第" << n << "行" << std::endl;
 			continue;
 		}
 		m_records.push_back(record);
@@ -1104,7 +1094,7 @@ bool SensorDeviceManager::loadRecords()
 bool SensorDeviceManager::appendRecord(const SensorRecord& record) const
 {
 	std::ofstream ofs;
-	ofs.open(RECORD_FILE_RATH, std::ios::out | std::ios::app);
+	ofs.open(RECORD_FILE_PATH, std::ios::out | std::ios::app);
 	if (!ofs.is_open())
 	{
 		std::cout << "文件打开失败" << std::endl;
