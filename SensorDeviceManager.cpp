@@ -356,11 +356,24 @@ bool SensorDeviceManager::readMenuChoice(int minChoice, int maxChoice, int& choi
 bool SensorDeviceManager::inputString(const std::string& prompt, std::string& value) const
 {
 	std::cout << prompt;
-	if (!std::getline(std::cin, value))
+	while (true)
 	{
-		return false;
+		if (!std::getline(std::cin, value))
+		{
+			return false;
+		}
+		if (value.empty())
+		{
+			std::cout << "输入字符串不能为空" << std::endl;
+			continue;
+		}
+		if (value.find(',') != std::string::npos)
+		{
+			std::cout << "输入中不能含有','，请重新输入" << std::endl;
+			continue;
+		}
+		return true;
 	}
-	return true;
 }
 
 void SensorDeviceManager::addDevice()
@@ -386,18 +399,9 @@ void SensorDeviceManager::addDevice()
 		{
 			device.id = inputId;
 			
-			while (true)
+			if (!inputString("请输入该设备名称：\n", device.name))
 			{
-				if (!inputString("请输入该设备名称：\n", device.name))
-				{
-					return;
-				}
-				if (device.name.find(',') != std::string::npos)
-				{
-					std::cout << "输入中不能含有','，请重新输入" << std::endl;
-					continue;
-				}
-				break;
+				return;
 			}
 
 			std::cout
@@ -414,19 +418,9 @@ void SensorDeviceManager::addDevice()
 			}
 			device.type = static_cast<DeviceType>(typeChoice);
 			
-			while (true)
+			if (!inputString("请输入该设备的安装位置：\n", device.location))
 			{
-				if (!inputString("请输入该设备的安装位置：\n", device.location))
-				{
-					return;
-				}
-
-				if (device.location.find(',') != std::string::npos)
-				{
-					std::cout << "输入中不能含有','，请重新输入" << std::endl;
-					continue;
-				}
-				break;
+				return;
 			}
 
 			std::cout
@@ -532,33 +526,15 @@ void SensorDeviceManager::modifyDevice()
 	}
 	Device modifyDevice = it->second;
 	
-	while (true)
+	if (!inputString("请修改该设备名称：\n", modifyDevice.name))
 	{
-		if (!inputString("请修改该设备名称：\n", modifyDevice.name))
-		{
-			return;
-		}
-		if (modifyDevice.name.find(',') != std::string::npos)
-		{
-			std::cout << "输入中不能含有','，请重新输入" << std::endl;
-			continue;
-		}
-		break;
+		return;
 	}
 
 
-	while (true)
+	if (!inputString("请输入该设备的安装位置：\n", modifyDevice.location))
 	{
-		if (!inputString("请输入该设备的安装位置：\n", modifyDevice.location))
-		{
-			return;
-		}
-		if (modifyDevice.location.find(',') != std::string::npos)
-		{
-			std::cout << "输入中不能含有','，请重新输入" << std::endl;
-			continue;
-		}
-		break;
+		return;
 	}
 
 
