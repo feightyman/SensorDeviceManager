@@ -358,20 +358,25 @@ bool SensorDeviceManager::inputString(const std::string& prompt, std::string& va
 	std::cout << prompt;
 	while (true)
 	{
-		if (!std::getline(std::cin, value))
+		std::string input;
+		if (!std::getline(std::cin, input))
 		{
 			return false;
 		}
-		if (value.empty())
+
+		if (input.find_first_not_of(" \t\r\n") == std::string::npos)
 		{
 			std::cout << "输入字符串不能为空" << std::endl;
 			continue;
 		}
-		if (value.find(',') != std::string::npos)
+
+		if (input.find(',') != std::string::npos)
 		{
 			std::cout << "输入中不能含有','，请重新输入" << std::endl;
 			continue;
 		}
+
+		value = input;
 		return true;
 	}
 }
